@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>MIX — студия рисования</title>
+  <meta name="description" content="MIX — профессиональное PWA-приложение для рисования на iPad: кисти с поддержкой Apple Pencil, слои, галерея и экспорт.">
+  <meta name="theme-color" content="#0d0b16">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MIX">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="icons/icon-96.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <noscript><div class="noscript">Для работы MIX необходим включённый JavaScript.</div></noscript>
+
+  <div id="app" data-theme="dark">
+
+    <!-- ===== Верхняя панель ===== -->
+    <header id="topbar">
+      <div class="tb-left">
+        <div class="logo" aria-hidden="true">MIX</div>
+        <button id="artworkName" class="artwork-name" title="Переименовать">Без названия</button>
+      </div>
+      <div class="tb-center">
+        <button id="btnUndo" class="tb-btn" title="Отменить (двумя пальцами тап)" disabled></button>
+        <button id="btnRedo" class="tb-btn" title="Вернуть (тремя пальцами тап)" disabled></button>
+        <div class="tb-sep"></div>
+        <button id="btnRec" class="tb-btn tb-btn-rec" title="Запись таймлапса"></button>
+      </div>
+      <div class="tb-right">
+        <button id="btnGallery" class="tb-btn" title="Галерея"></button>
+        <button id="btnExport" class="tb-btn tb-btn-accent" title="Экспорт и отправка"></button>
+        <button id="btnSettings" class="tb-btn" title="Настройки"></button>
+      </div>
+    </header>
+
+    <!-- ===== Рабочая область ===== -->
+    <div id="workspace">
+      <aside id="railLeft" class="rail">
+        <button class="rail-btn" data-tool="brush" title="Кисть"></button>
+        <button class="rail-btn" data-tool="eraser" title="Ластик"></button>
+        <button class="rail-btn" data-tool="smudge" title="Растушёвка"></button>
+        <button class="rail-btn" data-tool="fill" title="Заливка"></button>
+        <button class="rail-btn" data-tool="text" title="Текст"></button>
+        <button class="rail-btn" data-tool="picker" title="Пипетка"></button>
+        <div class="rail-sep"></div>
+        <button id="btnSymmetry" class="rail-btn" title="Симметрия"></button>
+        <button id="btnFitView" class="rail-btn" title="Вписать в экран"></button>
+        <button id="btnImport" class="rail-btn" title="Импортировать фото как слой"></button>
+        <div class="rail-spacer"></div>
+        <button id="colorChip" class="color-chip" title="Цвет"><span id="colorChipInner"></span></button>
+      </aside>
+
+      <main id="stageWrap">
+        <canvas id="stage"></canvas>
+
+        <div id="sizeStrip" class="edge-slider edge-left" title="Размер кисти">
+          <div class="es-fill"></div>
+          <div class="es-value">—</div>
+        </div>
+        <div id="opacityStrip" class="edge-slider edge-right" title="Непрозрачность">
+          <div class="es-fill"></div>
+          <div class="es-value">—</div>
+        </div>
+
+        <div id="zoomBadge"></div>
+        <div id="iosHint" hidden>
+          <div>Установите MIX на iPad: <b>Поделиться</b> → «На экран “Домой”»</div>
+          <button id="iosHintClose" class="ih-close">×</button>
+        </div>
+
+        <!-- Панель текстового инструмента (не блокирует холст) -->
+        <div id="textPanel" hidden></div>
+
+        <!-- Панель размещения импортированного фото -->
+        <div id="placeBar" class="float-bar" hidden></div>
+      </main>
+
+      <aside id="railRight" class="rail">
+        <button id="btnLayers" class="rail-btn" title="Слои"></button>
+        <button id="btnBrushes" class="rail-btn" title="Кисти и параметры"></button>
+      </aside>
+    </div>
+
+    <!-- ===== Плавающие панели ===== -->
+    <div id="brushPanel" class="panel panel-left"><div class="panel-inner" id="brushPanelInner"></div></div>
+    <div id="layersPanel" class="panel panel-right"><div class="panel-inner" id="layersPanelInner"></div></div>
+    <div id="colorPanel" class="panel panel-right"><div class="panel-inner" id="colorPanelInner"></div></div>
+    <div id="panelScrim" hidden></div>
+
+    <!-- ===== Полноэкранные окна ===== -->
+    <div id="gallerySheet" class="sheet" hidden><div class="sheet-card" id="gallerySheetInner"></div></div>
+    <div id="newSheet" class="sheet" hidden><div class="sheet-card" id="newSheetInner"></div></div>
+    <div id="exportSheet" class="sheet" hidden><div class="sheet-card" id="exportSheetInner"></div></div>
+    <div id="settingsSheet" class="sheet" hidden><div class="sheet-card" id="settingsSheetInner"></div></div>
+    <div id="timelapseSheet" class="sheet" hidden><div class="sheet-card" id="timelapseSheetInner"></div></div>
+
+    <!-- Скрытый ввод файла для импорта фото -->
+    <input type="file" id="fileInput" accept="image/*" hidden>
+
+    <!-- ===== Модальное окно (переименование и т.п.) ===== -->
+    <div id="modal" class="sheet" hidden><div class="modal-card" id="modalInner"></div></div>
+
+    <div id="toasts"></div>
+  </div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/wada.js"></script>
+  <script src="js/brushes.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/color.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/gallery.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/text.js"></script>
+  <script src="js/photo.js"></script>
+  <script src="js/timelapse.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
