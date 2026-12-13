@@ -96,7 +96,7 @@
       bus.emit('color', hex);
     },
 
-    setHsv(h, s, v) {
+    setHsv(h, s, v, opts) {
       C.hsv = { h: U.clamp(h, 0, 360), s: U.clamp(s, 0, 1), v: U.clamp(v, 0, 1) };
       const rgb = U.hsvToRgb(C.hsv.h, C.hsv.s, C.hsv.v);
       const hex = U.rgbToHex(rgb.r, rgb.g, rgb.b);
@@ -274,11 +274,11 @@
       const x = U.clamp((e.clientX - r.left) / r.width, 0, 1);
       const y = U.clamp((e.clientY - r.top) / r.height, 0, 1);
       C.setHsv(C.hsv.h, x, 1 - y);
-      drawSV(); syncUI();
+      syncUI();
     };
     svCanvas.addEventListener('pointerdown', (e) => {
       svDrag = true;
-      svCanvas.setPointerCapture(e.pointerId);
+      try { svCanvas.setPointerCapture(e.pointerId); } catch (err) { /* синтетические события */ }
       svPick(e);
     });
     svCanvas.addEventListener('pointermove', (e) => { if (svDrag) svPick(e); });
@@ -290,17 +290,16 @@
       const r = hueCanvas.getBoundingClientRect();
       const x = U.clamp((e.clientX - r.left) / r.width, 0, 1);
       C.setHsv(x * 360, C.hsv.s || 0.9, C.hsv.v || 0.8);
-      drawSV(); drawHue(); syncUI();
+      syncUI();
     };
     hueCanvas.addEventListener('pointerdown', (e) => {
       hueDrag = true;
-      hueCanvas.setPointerCapture(e.pointerId);
+      try { hueCanvas.setPointerCapture(e.pointerId); } catch (err) { /* синтетические события */ }
       huePick(e);
     });
     hueCanvas.addEventListener('pointermove', (e) => { if (hueDrag) huePick(e); });
     hueCanvas.addEventListener('pointerup', () => { hueDrag = false; });
 
-    bus.on('color', () => syncUI());
     renderSwatches('palette');
     drawSV();
     drawHue();
@@ -562,11 +561,23 @@
     drawHue();
   }
 
-  C.open = function () {
+  /* строит содержимое панели, если оно ещё не построено */
+  C.ensureBuilt = function () {
     if (!panel) panel = document.getElementById('colorPanel');
-    if (!panel.querySelector('.panel-inner')?.childElementCount) buildPanel();
+    if (!panel) return;
+    const inner = panel.querySelector('.panel-inner');
+    if (!inner || !inner.childElementCount) buildPanel();
     else { sizePickers(); syncUI(); }
-    panel.classList.add('open');
+  };
+
+  C.open = function () {
+    // через app.openPanel — единая логика (скрим, закрытие других панелей)
+    if (window.MIX.app && typeof MIX.app.openPanel === 'function') {
+      MIX.app.openPanel('colorPanel');
+      return;
+    }
+    C.ensureBuilt();
+    if (panel) panel.classList.add('open');
   };
   C.close = function () {
     if (panel) panel.classList.remove('open');
@@ -576,6 +587,10 @@
     else C.open();
   };
   C.rebuild = buildPanel;
+
+  // подписка на смену цвета — один раз на модуль,
+  // а не в каждой пересборке панели (иначе копятся дубликаты)
+  bus.on('color', () => syncUI());
 
   window.MIX.color = C;
 })();

@@ -113,7 +113,7 @@
       p: { size: 60, opacity: 0.85, flow: 0.5, spacing: 0.06, jitter: 0.35, stabilization: 0.25, pressureSize: 0.2, pressureOpacity: 0.4 }
     },
     { id: 'smudge', name: 'Растушёвка', group: 'Инструменты', tool: 'smudge', sprite: 'hard',
-      desc: 'Втирает и смешивает pigment',
+      desc: 'Втирает и смешивает пигмент',
       hidden: false,
       p: { size: 46, strength: 0.55 }
     },

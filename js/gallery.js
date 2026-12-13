@@ -57,10 +57,29 @@
         visible: L.visible, locked: !!L.locked, blob
       });
     }
-    // миниатюра
+    // миниатюра — собирается из самих слоёв работы,
+    // а не из текущего холста движка (иначе копия/переименование
+    // чужой работы получало бы чужую картинку)
     const maxSide = 320;
     const s = Math.min(1, maxSide / Math.max(art.w, art.h));
-    const flat = MIX.engine.flattenCanvas({ background: 'doc', scale: s });
+    const flat = U.makeCanvas(
+      Math.max(1, Math.round(art.w * s)),
+      Math.max(1, Math.round(art.h * s))
+    );
+    const tctx = flat.getContext('2d');
+    if (art.bg && art.bg.color) {
+      tctx.fillStyle = art.bg.color;
+      tctx.fillRect(0, 0, flat.width, flat.height);
+    }
+    tctx.scale(s, s);
+    for (const L of art.layers) {
+      if (L.visible === false) continue;
+      tctx.globalAlpha = L.opacity !== undefined ? L.opacity : 1;
+      tctx.globalCompositeOperation = L.blend || 'source-over';
+      tctx.drawImage(L.canvas, 0, 0);
+    }
+    tctx.globalAlpha = 1;
+    tctx.globalCompositeOperation = 'source-over';
     const thumbBlob = await U.canvasToBlob(flat, 'image/jpeg', 0.72);
 
     return {

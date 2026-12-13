@@ -97,13 +97,15 @@
     }
   }
 
-  async function copy(blob) {
+  async function copy(blob, opts) {
     try {
       if (navigator.clipboard && window.ClipboardItem) {
         let b = blob;
         if (blob.type !== 'image/png') {
-          // буфер обмена iOS понимает только PNG
-          const flat = MIX.engine.flattenCanvas({ scale: 1, background: 'doc' });
+          // буфер обмена iOS понимает только PNG;
+          // пересобираем с теми же масштабом и фоном, что выбрал пользователь
+          const o = opts || {};
+          const flat = MIX.engine.flattenCanvas({ scale: o.scale || 1, background: o.background || 'doc' });
           b = await U.canvasToBlob(flat, 'image/png');
         }
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);

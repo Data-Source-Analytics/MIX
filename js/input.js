@@ -290,9 +290,9 @@
 
     const tool = MIX.app.tool;
 
-    if (tool === 'picker' && pointers.size === 1) { startPick(e); return; }
-    if (tool === 'fill' && pointers.size === 1 && st.fingerDraw !== false) { doFill(e); return; }
-    if (tool === 'text' && pointers.size === 1 && st.fingerDraw !== false) { textDown(e); return; }
+    if (tool === 'picker' && pointers.size === 1) { p.action = true; startPick(e); return; }
+    if (tool === 'fill' && pointers.size === 1 && st.fingerDraw !== false) { p.action = true; doFill(e); return; }
+    if (tool === 'text' && pointers.size === 1 && st.fingerDraw !== false) { p.action = true; textDown(e); return; }
 
     if (st.fingerDraw === false) {
       if (pointers.size === 1) {
@@ -306,6 +306,7 @@
     }
 
     if (pointers.size === 1 && toolCanDraw(tool)) {
+      p.action = true; // касание рисует — оно не должно участвовать в undo-кластере
       startDraw(e);
     } else if (pointers.size >= 2) {
       if (drawId !== null) { engine().cancelStroke(); drawId = null; }
@@ -414,7 +415,7 @@
     }
 
     // короткий тап без действия → кластер undo/redo
-    if (p && p.type === 'touch' && p.moved < 14 && performance.now() - p.t0 < 280) {
+    if (p && p.type === 'touch' && !p.action && p.moved < 14 && performance.now() - p.t0 < 280) {
       registerTap(p.t0);
     }
   }
@@ -463,7 +464,7 @@
 
   function applySize(t, el) {
     const b = MIX.brushes.current();
-    if (!b || !b.p) return;
+    if (!b || !b.p || b.p.size === undefined) return;
     b.p.size = sizeFromT(t);
     MIX.brushes.save();
     bus.emit('brush', b);
@@ -484,7 +485,7 @@
     if (!b) return;
     const sizeEl = document.getElementById('sizeStrip');
     const opEl = document.getElementById('opacityStrip');
-    if (sizeEl) {
+    if (sizeEl && b.p.size !== undefined) {
       const t = tFromSize(b.p.size);
       sizeEl.querySelector('.es-fill').style.height = (t * 100) + '%';
       sizeEl.querySelector('.es-value').textContent = Math.round(b.p.size);
@@ -517,8 +518,8 @@
     else if (k === 'u') MIX.app.setTool('smudge');
     else if (k === 't') MIX.app.setTool('text');
     else if (k === 'f') engine().fitView();
-    else if (k === '[') { const b = MIX.brushes.current(); b.p.size = Math.max(1, b.p.size * 0.85); MIX.brushes.save(); bus.emit('brush', b); updateEdgeUI(); }
-    else if (k === ']') { const b = MIX.brushes.current(); b.p.size = Math.min(320, b.p.size * 1.18); MIX.brushes.save(); bus.emit('brush', b); updateEdgeUI(); }
+    else if (k === '[') { const b = MIX.brushes.current(); if (b.p && b.p.size !== undefined) { b.p.size = Math.max(1, b.p.size * 0.85); MIX.brushes.save(); bus.emit('brush', b); updateEdgeUI(); } }
+    else if (k === ']') { const b = MIX.brushes.current(); if (b.p && b.p.size !== undefined) { b.p.size = Math.min(320, b.p.size * 1.18); MIX.brushes.save(); bus.emit('brush', b); updateEdgeUI(); } }
   }
 
   function onWheel(e) {

@@ -13,7 +13,7 @@
   const gallery = MIX.gallery;
   const shareAPI = MIX.share;
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
   const SETTINGS_KEY = 'mix:settings';
   const LAST_KEY = 'mix:lastArt';
   const COUNTER_KEY = 'mix:counter';
@@ -52,6 +52,8 @@
       theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     }
     el.setAttribute('data-theme', theme);
+    // дублируем тему на <html>: фон резиновой прокрутки за пределами #app
+    document.documentElement.setAttribute('data-theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#f2f0fa' : '#0d0b16');
     const cs = getComputedStyle(el);
@@ -68,6 +70,9 @@
     if (t === 'brush' || t === 'eraser') bus.emit('brush', brushes.current());
     bus.emit('tool', t);
   };
+
+  /* панель цвета открывается и из текстового инструмента */
+  app.openPanel = openPanel;
 
   /* ---------- панели ---------- */
   function closePanels() {
@@ -86,6 +91,10 @@
       if (pid === id) p.classList.add('open');
       else p.classList.remove('open');
     });
+    // панель цвета строится лениво — при первом открытии
+    if (id === 'colorPanel' && window.MIX.color && MIX.color.ensureBuilt) MIX.color.ensureBuilt();
+    // превью кистей могли устареть, пока панель была закрыта
+    if (id === 'brushPanel' && typeof rebuildPreviews !== 'undefined' && rebuildPreviews.flush) rebuildPreviews.flush();
     const scrim = document.getElementById('panelScrim');
     if (scrim) scrim.hidden = false;
   }
@@ -127,6 +136,28 @@
         if (e.key === 'Enter') done(input.value.trim());
         if (e.key === 'Escape') done(null);
       });
+    });
+  }
+
+  /* Замена нативного confirm(): в standalone-PWA на iPad
+     alert/confirm/prompt не работают — страница молча получает false. */
+  function confirmModal(title, message, okLabel) {
+    return new Promise((resolve) => {
+      const sheet = document.getElementById('modal');
+      const inner = document.getElementById('modalInner');
+      inner.innerHTML = '';
+      const mTitle = U.el('div', 'modal-title', title);
+      const msg = U.el('div', 'modal-text', message || '');
+      const actions = U.el('div', 'modal-actions');
+      const cancel = U.el('button', 'btn btn-secondary', 'Отмена');
+      const ok = U.el('button', 'btn btn-danger', okLabel || 'Удалить');
+      actions.appendChild(cancel); actions.appendChild(ok);
+      inner.appendChild(mTitle); inner.appendChild(msg); inner.appendChild(actions);
+      sheet.hidden = false;
+
+      const done = (v) => { sheet.hidden = true; resolve(v); };
+      ok.addEventListener('click', () => done(true));
+      cancel.addEventListener('click', () => done(false));
     });
   }
 
@@ -236,6 +267,9 @@
   }
 
   const rebuildPreviews = U.debounce(() => {
+    // панель кистей закрыта — превью перерисуются при следующем открытии
+    const p = document.getElementById('brushPanel');
+    if (p && !p.classList.contains('open')) return;
     document.querySelectorAll('#brushPanel .bp-row').forEach((row) => {
       const b = brushes.byId(row.dataset.brushId);
       const cnv = row.querySelector('canvas');
@@ -408,7 +442,7 @@
     actions.appendChild(mk('trash', 'Очистить слой', () => engine.clearLayer()));
     actions.appendChild(mk('lock', 'Блокировка', () => {
       const L = engine.activeLayer();
-      if (L) engine.setLayerProps({ locked: !L.locked }, undefined, false);
+      if (L) engine.setLayerProps({ locked: !L.locked });
     }));
     actions.appendChild(mk('close', 'Удалить слой', () => engine.deleteLayer()));
     inner.appendChild(actions);
@@ -419,12 +453,25 @@
       o.value = k; o.textContent = BLEND_LABELS[k];
       sel.appendChild(o);
     });
-    sel.addEventListener('change', () => engine.setLayerProps({ blend: sel.value }, undefined, false));
+    sel.addEventListener('change', () => engine.setLayerProps({ blend: sel.value }));
 
     const op = controls.querySelector('#lpOpacity');
+    let opBefore = null;
+    op.addEventListener('pointerdown', () => {
+      const L = engine.activeLayer();
+      opBefore = L ? L.opacity : null;
+    });
     op.addEventListener('input', () => {
       engine.setLayerProps({ opacity: op.value / 1000 }, undefined, false);
       controls.querySelector('#lpOpacityVal').textContent = Math.round(op.value / 10) + '%';
+    });
+    op.addEventListener('change', () => {
+      // один undo-шаг на жест: сравниваем стартовое и конечное значение
+      const L = engine.activeLayer();
+      if (L && opBefore !== null && Math.abs(opBefore - L.opacity) > 0.0005) {
+        engine.pushMetaUndo(L.id, { opacity: opBefore }, { opacity: L.opacity });
+      }
+      opBefore = null;
     });
 
     renderLayerList();
@@ -443,7 +490,7 @@
       const eye = U.el('button', 'l-btn', U.icon(L.visible ? 'eye' : 'eyeOff', 18));
       eye.addEventListener('click', (e) => {
         e.stopPropagation();
-        engine.setLayerProps({ visible: !L.visible }, i, false);
+        engine.setLayerProps({ visible: !L.visible }, i);
       });
       row.appendChild(eye);
 
@@ -549,11 +596,17 @@
             }
           }));
           actions.appendChild(mk('trash', 'Удалить', async () => {
-            if (confirm('Удалить «' + it.name + '» безвозвратно?')) {
-              await gallery.remove(it.id);
-              if (it.id === app.artworkId) localStorage.removeItem(LAST_KEY);
-              openGallerySheet();
+            const ok = await confirmModal('Удалить работу?', '«' + escapeHtml(it.name) + '» будет удалена безвозвратно.');
+            if (!ok) return;
+            await gallery.remove(it.id);
+            if (it.id === app.artworkId) {
+              // открытая работа удалена: не даём автосохранению её «воскресить» —
+              // создаём чистый холст с новым id и ждём сохранения перед перерисовкой
+              localStorage.removeItem(LAST_KEY);
+              app.artworkId = null;
+              await createArtwork(2048, 1536, { color: '#ffffff', texture: 'fine' });
             }
+            openGallerySheet();
           }, true));
           item.appendChild(actions);
           grid.appendChild(item);
@@ -646,22 +699,22 @@
     engine.newDocument(w, h, bg);
     updateNameUI();
     try { localStorage.setItem(LAST_KEY, app.artworkId); } catch (e) { /* ignore */ }
-    saveCurrent();
     renderLayerList();
+    return saveCurrent();
   }
 
   /* ---------- автосохранение ---------- */
   function saveCurrent() {
-    if (!app.artworkId) return;
+    if (!app.artworkId) return Promise.resolve();
     try {
       const art = engine.captureArtwork();
-      gallery.save(art, { id: app.artworkId, name: app.artworkName, createdAt: app.artworkCreatedAt })
+      return gallery.save(art, { id: app.artworkId, name: app.artworkName, createdAt: app.artworkCreatedAt })
         .then(() => { try { localStorage.setItem(LAST_KEY, app.artworkId); } catch (e) { /* ignore */ } })
         .catch((err) => {
           console.warn(err);
           U.toast('Не удалось сохранить: возможно, нет места');
         });
-    } catch (e) { console.warn(e); }
+    } catch (e) { console.warn(e); return Promise.resolve(); }
   }
 
   const scheduleSave = U.debounce(() => { if (app.settings.autosave) saveCurrent(); }, 3200);
@@ -889,14 +942,18 @@
     });
     const saveBtn = U.el('button', 'btn btn-secondary', U.icon('download', 20) + ' Сохранить файл');
     saveBtn.addEventListener('click', async () => {
-      const blob = await shareAPI.buildBlob({ format, scale, background, quality });
-      shareAPI.download(blob, sanitizeName(nameInput.value));
-      U.toast('Файл сохраняется…');
+      try {
+        const blob = await shareAPI.buildBlob({ format, scale, background, quality });
+        shareAPI.download(blob, sanitizeName(nameInput.value));
+        U.toast('Файл сохраняется…');
+      } catch (e) { console.warn(e); U.toast('Не удалось собрать изображение'); }
     });
     const copyBtn = U.el('button', 'btn btn-secondary', U.icon('copy', 20) + ' Копировать');
     copyBtn.addEventListener('click', async () => {
-      const blob = await shareAPI.buildBlob({ format, scale, background, quality });
-      shareAPI.copy(blob);
+      try {
+        const blob = await shareAPI.buildBlob({ format, scale, background, quality });
+        await shareAPI.copy(blob, { scale, background });
+      } catch (e) { console.warn(e); U.toast('Копирование не удалось'); }
     });
     actions.appendChild(shareBtn);
     actions.appendChild(saveBtn);
@@ -959,12 +1016,14 @@
     storageRow.innerHTML = '<div><div class="set-label">Занято в галерее</div><div class="set-sub" id="storageInfo">…</div><div class="storage-bar"><div id="storageBar" style="width:0%"></div></div></div>';
     const clearBtn = U.el('button', 'btn btn-danger', 'Очистить');
     clearBtn.addEventListener('click', async () => {
-      if (confirm('Удалить ВСЕ работы из галереи?')) {
-        await gallery.clearAll();
-        localStorage.removeItem(LAST_KEY);
-        U.toast('Галерея очищена');
-        openSettingsSheet();
-      }
+      const ok = await confirmModal('Очистить галерею?', 'Все работы будут удалены безвозвратно. Действие нельзя отменить.', 'Удалить всё');
+      if (!ok) return;
+      await gallery.clearAll();
+      localStorage.removeItem(LAST_KEY);
+      app.artworkId = null;
+      await createArtwork(2048, 1536, { color: '#ffffff', texture: 'fine' });
+      U.toast('Галерея очищена');
+      openSettingsSheet();
     });
     storageRow.appendChild(clearBtn);
     g3.appendChild(storageRow);
@@ -1236,6 +1295,14 @@
     }
 
     registerSW();
+
+    /* ярлык PWA «Новая работа» открывает окно создания холста */
+    try {
+      if (new URLSearchParams(location.search).get('action') === 'new') {
+        history.replaceState(null, '', location.pathname);
+        setTimeout(openNewSheet, 500);
+      }
+    } catch (e) { /* ignore */ }
   }
 
   app.init = init;

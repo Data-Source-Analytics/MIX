@@ -61,6 +61,12 @@ html, body {
   background: #0d0b16;
 }
 
+/* в светлой теме зоны резиновой прокрутки тоже светлые */
+html[data-theme="light"] body,
+html[data-theme="light"] {
+  background: #f2f0fa;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-user-select: none;
@@ -494,6 +500,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
   padding: 20px;
 }
 .modal-title { font-size: 16px; font-weight: 800; margin-bottom: 12px; }
+.modal-text { font-size: 14px; line-height: 1.5; color: var(--text2); }
 .modal-input {
   width: 100%;
   font-size: 16px;

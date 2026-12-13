@@ -273,18 +273,23 @@
     E.requestRender();
   };
 
+  /* отдельная запись meta-undo (для слайдера прозрачности: один вход на жест) */
+  E.pushMetaUndo = function (layerId, before, after) {
+    E.undoStack.push({ type: 'meta', layerId, before, after });
+    if (E.undoStack.length > MAX_UNDO) E.undoStack.shift();
+    E.redoStack = [];
+    U.bus.emit('undo');
+  };
+
   E.setLayerProps = function (props, index, undoable) {
     const i = index === undefined ? E.activeIndex : index;
     const L = E.layers[i];
     if (!L) return;
     if (undoable !== false) {
-      const before = { opacity: L.opacity, blend: L.blend, visible: L.visible };
+      const before = { opacity: L.opacity, blend: L.blend, visible: L.visible, locked: L.locked };
       Object.assign(L, props);
-      const after = { opacity: L.opacity, blend: L.blend, visible: L.visible };
-      E.undoStack.push({ type: 'meta', layerId: L.id, before, after });
-      if (E.undoStack.length > MAX_UNDO) E.undoStack.shift();
-      E.redoStack = [];
-      U.bus.emit('undo');
+      const after = { opacity: L.opacity, blend: L.blend, visible: L.visible, locked: L.locked };
+      E.pushMetaUndo(L.id, before, after);
       U.bus.emit('layers');
       U.bus.emit('pixels');
     } else {
@@ -497,9 +502,7 @@
       stamps.push([2 * cx - x, y, angle ? Math.PI - angle : 0]);
     }
     if (E.symmetry === 'y' || E.symmetry === 'xy') {
-      const a2 = angle ? -angle : 0;
-      if (E.symmetry === 'xy') stamps.push([x, 2 * cy - y, a2]);
-      else stamps.push([x, 2 * cy - y, a2]);
+      stamps.push([x, 2 * cy - y, angle ? -angle : 0]);
     }
     if (E.symmetry === 'xy') {
       stamps.push([2 * cx - x, 2 * cy - y, angle ? Math.PI + angle : 0]);
@@ -752,10 +755,12 @@
   /* ---------- undo / redo ---------- */
   function applyEntry(entry, dir) {
     if (entry.type === 'pixels') {
-      const L = E.layers.find((l) => l.id === entry.layerId) || activeLayer();
+      const L = E.layers.find((l) => l.id === entry.layerId);
+      if (!L) return; // слой удалён — запись неактуальна, не портим чужой холст
       L.ctx.putImageData(dir === 'undo' ? entry.before : entry.after, entry.x, entry.y);
     } else if (entry.type === 'meta') {
-      const L = E.layers.find((l) => l.id === entry.layerId) || activeLayer();
+      const L = E.layers.find((l) => l.id === entry.layerId);
+      if (!L) return; // слой удалён — восстанавливать нечего
       Object.assign(L, dir === 'undo' ? entry.before : entry.after);
       U.bus.emit('layers');
     } else if (entry.type === 'struct') {
@@ -867,11 +872,15 @@
       }
     }
 
-    // undo
-    const before = L.ctx.getImageData(0, 0, E.doc.w, E.doc.h);
+    // undo — только область заливки (полный кадр весил бы ~12 МБ на запись)
+    const bx = U.clamp(minX - 1, 0, E.doc.w - 1);
+    const by = U.clamp(minY - 1, 0, E.doc.h - 1);
+    const bw = U.clamp(maxX - bx + 2, 1, E.doc.w - bx);
+    const bh = U.clamp(maxY - by + 2, 1, E.doc.h - by);
+    const before = L.ctx.getImageData(bx, by, bw, bh);
     L.ctx.putImageData(layerData, 0, 0);
-    const after = L.ctx.getImageData(0, 0, E.doc.w, E.doc.h);
-    E.undoStack.push({ type: 'pixels', layerId: L.id, x: 0, y: 0, before, after });
+    const after = L.ctx.getImageData(bx, by, bw, bh);
+    E.undoStack.push({ type: 'pixels', layerId: L.id, x: bx, y: by, before, after });
     if (E.undoStack.length > MAX_UNDO) E.undoStack.shift();
     E.redoStack = [];
 
